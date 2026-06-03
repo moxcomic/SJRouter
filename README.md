@@ -1,29 +1,64 @@
 # SJRouter
 
-纯 Swift 实现的 URL 路由库：负责路由的注册、分发、拦截，以及路由对象（实例创建 + 转场）的封装。仅依赖系统框架（Foundation / iOS 上的 UIKit），无任何第三方依赖。
+[![Swift 6](https://img.shields.io/badge/Swift-6-orange.svg?style=flat&logo=swift)](https://swift.org)
+[![SwiftPM](https://img.shields.io/badge/SwiftPM-compatible-brightgreen.svg?style=flat&logo=swift)](https://www.swift.org/package-manager/)
+[![Platform](https://img.shields.io/badge/iOS-15.0%2B-blue.svg?style=flat&logo=apple)](https://developer.apple.com/ios/)
+[![License](https://img.shields.io/badge/License-MIT-lightgrey.svg?style=flat)](#license)
+
+纯 Swift 实现的 URL 路由库：负责路由的注册、分发、拦截，以及路由对象（实例创建 + 转场）的封装。仅依赖系统框架（Foundation / iOS 上的 UIKit），**无任何第三方依赖**。
+
+本库已从早期的 **Objective-C + CocoaPods** 全面重写为 **Swift 6 语言模式 + Swift Package Manager**，并以 Swift 6 严格并发为目标进行了重新设计。
 
 > 本仓库为 [changsanjiang/SJRouter](https://github.com/changsanjiang/SJRouter) 的 fork。
 
-## 已迁移到 Swift 6.3 + SPM
+## 现已是 Swift 6
 
-本库已从早期的 **Objective-C + CocoaPods** 全面重写为 **Swift 6 语言模式（Swift 6.3 工具链）+ Swift Package Manager**：
+- **原生 Swift 重写**：去除了 ObjC 版基于 runtime 的自动扫描注册（`objc_copyImageNames` / `respondsToSelector:` / IMP 调用等私有 / 动态机制），改为清晰的显式注册。
+- **Swift 6 语言模式**：`Package.swift` 中以 `.swiftLanguageMode(.v6)` 启用，通过严格并发检查。
+- **`@MainActor` 隔离**：核心类型采用 `@MainActor` 隔离，路由表读写不再有数据竞争。
+- **更安全的回调线程**：拦截器决策回调、实例创建完成回调即使在后台线程触发，`SJRouter` 也会安全切回主线程继续分发 / 转场，不会因 `assumeIsolated` 在后台线程触发而崩溃。
+- **SPM 分发**：不再使用 CocoaPods / `.podspec`。
+- **保留一层 `@objc` 过渡兼容入口**（类名、方法名、属性名与原 ObjC API 对齐），便于混编工程逐步迁移。
 
-- 原生 Swift 重写，去除了 ObjC 版基于 runtime 的自动扫描注册（`objc_copyImageNames` / `respondsToSelector:` / IMP 调用等私有/动态机制），改为显式注册。
-- 核心类型采用 `@MainActor` 隔离，满足 Swift 6 严格并发检查，路由表读写不再有数据竞争。
-- 保留了一层 `@objc` 过渡兼容入口（类名、方法名、属性名与原 ObjC API 对齐），便于混编工程逐步迁移。
-- 通过 SPM 分发，不再使用 CocoaPods / `.podspec`。
+## 功能特性
+
+- 通过字符串路径或 `URL` 注册与分发路由。
+- 三种注册方式：
+  - 命令式注册路由对象 `SJRouteObject`（封装「创建实例 + 转场」）。
+  - 以「类型」遵循协议注册（`SJRouteHandler` + `SJRouteHandling` / `SJInstanceProviding`）。
+  - 在 `addRoutesToRouter(_:)` 中集中调用 `addRoute(_:)` / `addInterceptor(_:)`，最灵活。
+- 内置转场：`.navigation`（push）/ `.modal`（present），可控制是否动画。
+- 拦截器机制：分发前对请求做检查 / 放行 / 取消，支持异步决策（如登录校验）。
+- 兼容同步与异步实例创建（创建完成回调可在后台线程触发，内部统一切回主线程）。
+- 可达性查询与兜底回调（`canHandleRoutePath(_:)`、`unhandledCallback`、`unableToGetAnInstanceCallback`）。
+- 内置取栈顶 ViewController（`SJRouter.topViewController()`，iOS 15 下用 `connectedScenes` 取代废弃 API）。
+- DEBUG 下对「路由表为空却收到请求」「拦截器被覆盖」等情况打印告警，帮助尽早发现漏注册。
 
 ## 环境要求
 
 - iOS 15.0+
-- Swift 6.3 工具链（Xcode 对应版本）
-- Swift 语言模式：v6（`Package.swift` 中以 `.swiftLanguageMode(.v6)` 启用）
+- Swift 6（`Package.swift` 以 `.swiftLanguageMode(.v6)` 启用 v6 语言模式）
+- Xcode 16+（支持 Swift 6 工具链）
 
 > 说明：`Package.swift` 同时声明了 `.macOS(.v12)`，仅为便于在 macOS host 上用 `swift build` 做快速验证，不影响 iOS 产物；实际部署目标是 iOS 15。
 
-## 安装（Swift Package Manager）
+## 安装
 
-### 在 Package.swift 中引入
+仅支持 **Swift Package Manager**。
+
+### 在 Xcode 中添加
+
+1. 选择菜单 `File > Add Package Dependencies...`。
+2. 在搜索框填入仓库地址：
+
+   ```
+   https://github.com/moxcomic/SJRouter.git
+   ```
+
+3. `Dependency Rule` 选择 `Branch` 并填入 `main`。
+4. 将 `SJRouter` 加入你的 Target。
+
+### 在 Package.swift 中添加
 
 ```swift
 dependencies: [
@@ -39,10 +74,6 @@ targets: [
 ]
 ```
 
-### 在 Xcode 中引入
-
-`File > Add Package Dependencies...`，填入 `https://github.com/moxcomic/SJRouter.git`，Dependency Rule 选择 `Branch` 并填 `main`，然后把 `SJRouter` 加入目标。
-
 ### 导入
 
 ```swift
@@ -53,7 +84,7 @@ import SJRouter
 
 - `SJRouter`：全局单例（`SJRouter.shared`），管理路由注册、分发与拦截。`@MainActor` 隔离，请在主线程使用。
 - `SJRouteRequest`：路由请求对象，封装请求路径、参数与原始 URL。
-- `SJRouteObject`：把「单/多路径 + 实例创建逻辑 + 转场配置」封装为一个可注册的路由对象。
+- `SJRouteObject`：把「单 / 多路径 + 实例创建逻辑 + 转场配置」封装为一个可注册的路由对象。
 - `SJRouteInterceptor`：路由拦截器，在分发前对请求进行检查 / 修改 / 放行 / 取消。
 - `SJRouteHandler`（及其子协议 `SJRouteHandling` / `SJInstanceProviding`）：以「类型」提供路由能力的协议。
 
@@ -193,7 +224,6 @@ print(r2?.requestPath ?? "")   // "video/playback"
 | --- | --- |
 | `SJRouter.shared` | 全局单例（`@MainActor`） |
 | `register(handlerType:)` | 注册遵循 `SJRouteHandler` 的类型 |
-| `registerHandler(_:)` | `@objc` 入口：按类注册（内部以 `as? SJRouteHandler.Type` 探测） |
 | `addRoute(_:)` | 注册一个 `SJRouteObject` |
 | `addInterceptor(_:)` | 注册一个 `SJRouteInterceptor` |
 | `handleRequest(_:completionHandler:)` | 分发：创建实例并按 `mode` 转场 |
@@ -210,16 +240,10 @@ print(r2?.requestPath ?? "")   // "video/playback"
 
 类型别名：`SJParameters = [String: Any]`、`SJCompletionHandler = (Any?, Error?) -> Void`、`SJCreateInstanceBlock`、`SJRouteInterceptHandler`、`SJRouterInterceptionPolicyDecisionHandler`、`SJViewController`（iOS 上即 `UIViewController`）。
 
-## 从 ObjC 版迁移的破坏性变更
+## 致谢
 
-- **集成方式变更**：CocoaPods / `.podspec` → Swift Package Manager。
-- **不再有 runtime 自动扫描注册**：ObjC 版会在启动时扫描所有遵循 `<SJRouteHandler>` 的类自动注册。Swift 版必须**显式注册**——在启动时调用 `SJRouter.shared.register(handlerType:)`，或在 `addRoutesToRouter(_:)` 中调用 `addRoute(_:)` / `addInterceptor(_:)`。漏注册时，DEBUG 下会在收到路由请求时打印告警。
-- **`@MainActor` 隔离**：`SJRouter`、`SJRouteRequest`、`SJRouteObject`、`SJRouteInterceptor` 及相关协议均为 `@MainActor`。原 ObjC 版对线程无约束；现网若有在后台线程构造 / 访问这些对象的代码，需迁移到主线程。
-- **可选能力的表达方式变化**：ObjC 用 `respondsToSelector:` 判断是否实现处理方法；Swift 拆为子协议 `SJRouteHandling`（对应 `handleRequest:topViewController:completionHandler:`）与 `SJInstanceProviding`（对应 `instanceWithRequest:completionHandler:`），是否响应由「类型是否遵循该子协议」真实决定，杜绝了「忘记标记导致已实现路由被静默跳过」的隐患。
-- **回调线程更安全**：拦截器决策回调、`createInstanceBlock` 的完成回调即使在后台线程触发，`SJRouter` 也会安全切回主线程继续分发 / 转场（已在主线程则保持同步时序），不再因 `assumeIsolated` 在后台线程触发而崩溃。
-- **纯 ObjC 类无法走 Swift 注册入口**：`registerHandler(_:)` 只能注册在 Swift 侧遵循 `SJRouteHandler` 的类型；仅遵守 ObjC `<SJRouteHandler>` 协议的纯 ObjC 类无法通过它注册，应改用命令式 `addRoute(_:)`，或将注册逻辑迁移为 Swift。
-- **参数类型收敛**：`SJParameters` 由 ObjC 的 `id` 收敛为 `[String: Any]`（字符串键字典），匹配 URL 查询串 / 手动参数字典的真实用法；ObjC 侧仍可通过 `prts`（`NSDictionary`）访问。
+本库基于原作者 **畅三江（changsanjiang）** 的 [SJRouter](https://github.com/changsanjiang/SJRouter)，在其设计与实现基础上完成了 Swift 6 + SPM 的重写。感谢原作者的开源工作。
 
 ## License
 
-SJRouter is available under the MIT license. 本库沿用上游 [changsanjiang/SJRouter](https://github.com/changsanjiang/SJRouter) 的 MIT 许可证。
+SJRouter 基于 MIT 许可证开源，沿用上游 [changsanjiang/SJRouter](https://github.com/changsanjiang/SJRouter) 的 MIT 许可证。
